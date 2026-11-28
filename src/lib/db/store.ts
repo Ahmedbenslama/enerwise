@@ -71,7 +71,7 @@ export interface DataStore {
 }
 
 export function isSupabaseConfigured(): boolean {
-  return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL);
+  return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL) && Boolean(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
 }
 
 let chosen: DataStore | undefined;
@@ -85,7 +85,7 @@ function pick(): DataStore {
   if (isSupabaseConfigured()) return supabaseStore;
   // A production deploy with a missing variable must not quietly keep study requests in memory.
   if (process.env.NODE_ENV === 'production' && process.env.ALLOW_FAKE_DB !== '1') {
-    throw new Error('Supabase is not configured: set NEXT_PUBLIC_SUPABASE_URL (or ALLOW_FAKE_DB=1 for a demo build).');
+    throw new Error('Supabase is not configured: set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY (or ALLOW_FAKE_DB=1 for a demo build).');
   }
   return fakeStore;
 }

@@ -12,20 +12,35 @@ export async function updateSession(request: NextRequest): Promise<{
   user: CurrentUser | null;
 }> {
   let response = NextResponse.next({ request });
-  const supabase = createServerClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
-    cookies: {
-      getAll: () => request.cookies.getAll(),
-      setAll: (toSet, headers) => {
-        for (const { name, value } of toSet) request.cookies.set(name, value);
-        response = NextResponse.next({ request });
-        for (const { name, value, options } of toSet) response.cookies.set(name, value, options);
-        for (const [key, value] of Object.entries(headers ?? {})) response.headers.set(key, value);
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  // This runs on every single request (src/proxy.ts's matcher is almost the whole site), so a
+  // half-set env (URL present, key missing) or a Supabase outage must never throw here: that would
+  // 500 every page, not just the signed-in ones. Fail safe to "signed out" instead, same as
+  // isGoogleEnabled() and shareExists() already do in this area.
+  if (!url || !key) {
+    console.error('updateSession: NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_ANON_KEY is not set; treating visitor as signed out.');
+    return { response, user: null };
+  }
+  try {
+    const supabase = createServerClient<Database>(url, key, {
+      cookies: {
+        getAll: () => request.cookies.getAll(),
+        setAll: (toSet, headers) => {
+          for (const { name, value } of toSet) request.cookies.set(name, value);
+          response = NextResponse.next({ request });
+          for (const { name, value, options } of toSet) response.cookies.set(name, value, options);
+          for (const [key, value] of Object.entries(headers ?? {})) response.headers.set(key, value);
+        },
       },
-    },
-  });
-  // getUser() validates the token with Supabase Auth (and refreshes it); never trust getSession() here.
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) return { response, user: null };
-  const { data: profile } = await supabase.from('profiles').select('role').eq('id', data.user.id).maybeSingle();
-  return { response, user: { id: data.user.id, email: data.user.email ?? '', role: profile?.role ?? 'user' } };
+    });
+    // getUser() validates the token with Supabase Auth (and refreshes it); never trust getSession() here.
+    const { data } = await supabase.auth.getUser();
+    if (!data.user) return { response, user: null };
+    const { data: profile } = await supabase.from('profiles').select('role').eq('id', data.user.id).maybeSingle();
+    return { response, user: { id: data.user.id, email: data.user.email ?? '', role: profile?.role ?? 'user' } };
+  } catch (error) {
+    console.error('updateSession failed, treating visitor as signed out:', error);
+    return { response, user: null };
+  }
 }

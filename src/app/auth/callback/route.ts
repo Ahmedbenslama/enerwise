@@ -3,6 +3,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import type { EmailOtpType } from '@supabase/supabase-js';
 import { safeNextPath, SIGN_IN_PATH } from '@/lib/auth/paths';
+import { isSupabaseConfigured } from '@/lib/db/store';
 import { createUserClient } from '@/lib/supabase/server';
 
 export async function GET(request: NextRequest) {
@@ -12,13 +13,23 @@ export async function GET(request: NextRequest) {
   const tokenHash = searchParams.get('token_hash');
   const type = searchParams.get('type') as EmailOtpType | null;
 
-  if (process.env.NEXT_PUBLIC_SUPABASE_URL && (code || (tokenHash && type))) {
-    const sb = await createUserClient();
-    const { error } = code
-      ? await sb.auth.exchangeCodeForSession(code)
-      : await sb.auth.verifyOtp({ token_hash: tokenHash!, type: type! });
-    if (!error) return NextResponse.redirect(new URL(next, request.url));
-    console.error('[auth] callback failed', error.status, error.code);
+  if (isSupabaseConfigured() && (code || (tokenHash && type))) {
+    try {
+      const sb = await createUserClient();
+      const { error } = code
+        ? await sb.auth.exchangeCodeForSession(code)
+        : await sb.auth.verifyOtp({ token_hash: tokenHash!, type: type! });
+      if (!error) return NextResponse.redirect(new URL(next, request.url));
+      console.error('[auth] callback failed', error.status, error.code);
+    } catch (error) {
+      // A half-set env or a Supabase outage must land on the existing "unavailable" sign-in
+      // message, not an unhandled 500.
+      console.error('[auth] callback threw', error);
+      const unavailable = new URL(SIGN_IN_PATH, request.url);
+      unavailable.searchParams.set('error', 'unavailable');
+      unavailable.searchParams.set('next', next);
+      return NextResponse.redirect(unavailable);
+    }
   }
 
   const failed = new URL(SIGN_IN_PATH, request.url);
